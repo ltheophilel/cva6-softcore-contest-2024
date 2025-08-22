@@ -12,7 +12,7 @@
 #include "rvp_intrinsic.h" // Used for the RISC-V "P" extension SIMD intrinsics
 
 // Uncomment to enable benchmarking
-//#define BENCHMARK
+// #define BENCHMARK
 #ifdef BENCHMARK
 #include "benchmark.h"
 #endif
@@ -66,23 +66,24 @@ static void getMacsOnRangResult(SUM_T* __restrict weightedSum){
 //                                         - a4: rs2 + 1 register (weights_ptr[iter+3])
 // nb_iterations: Number of iterations
 //Since we have 5 Register file reading ports, we can use 4 operands, in this case 4 weights at a time
-static void SIMD128macsOnRange(const WDATA_T* __restrict weights,
+inline static void SIMD128macsOnRange(const int32_t* __restrict weights,
                         int nb_iterations)
 {
         int8x4_t* weights_ptr = weights;
-        for (int iter = 0; iter < nb_iterations/4; iter = iter + 4) {
-        asm volatile(
-        "lw a1, 0(%[weights_ptr])\n"  // Load weight[0] from memory into rs1 register
-        "lw a3, 8(%[weights_ptr])\n" // Load weight[2] from memory into rs2 register
-        "lw a2, 4(%[weights_ptr])\n"  // Load weight[1] from memory into rs1 + 1 register
-        "lw a4, 12(%[weights_ptr])\n" // Load weight[3] from memory into rs2 + 1 register
-        "smaqa128 a5, a1, a3\n" // SMAQA128 operation with rs1,rs2,rs1+1,rs2+1 as operands (rs1+1 and rs2+1 are adressed in hardware)
-        :  // No output operand (the result is stored in the accumulator)
-        :[weights_ptr] "r"(&weights_ptr[iter]) // Input operands
-        : "a1", "a2", "a3", "a4" // Clobbered registers
-    );
+        SUM_T res = 0;
+        for (int iter = 0; iter < nb_iterations/4; iter=iter+4) {
+        asm volatile(   
+            "lw s2, %[offset1](%[weights_ptr])\n"  // Load weight[0] from memory into rs1 register
+            "lw s4, %[offset3](%[weights_ptr])\n"  // Load weight[2] from memory into rs2 register
+            "lw s3, %[offset2](%[weights_ptr])\n" // Load weight[1] from memory into rs1 + 1 register
+            "lw s5, %[offset4](%[weights_ptr])\n" // Load weight[3] from memory into rs2 + 1 register
+            "smaqa128 s6, s2, s4\n" // SMAQA128 operation with rs1,rs2,rs1+1,rs2+1 as operands (rs1+1 and rs2+1 are adressed in hardware)
+            : //[res1] "=&r" (res)// No output operand (the result is stored in the accumulator)
+            :[weights_ptr] "r" (weights_ptr), [offset1] "i" (4*iter), [offset2] "i" (4*iter+4),
+             [offset3] "i" (4*iter+8), [offset4] "i" (4*iter+12)// Input operands
+            : "s2", "s3", "s4", "s5", "s6" // Clobbered registers
+        );
     }
-
 }
 
 
@@ -96,80 +97,88 @@ static void SIMD128macsOnRange(const WDATA_T* __restrict weights,
 //                                         - a2: rs1 + 1 register (inputs_ptr[iter+1])
 //                                         - a4: rs2 + 1 register (weights_ptr[iter+1])
 // nb_iterations: Number of iterations
-static void SIMD64macsOnRange(const UDATA_T* __restrict inputs,
+inline static void SIMD64macsOnRange(const UDATA_T* __restrict inputs, 
                         const WDATA_T* __restrict weights,
                         SUM_T* __restrict weightedSum,
                         int nb_iterations)
 {
-        uint8x4_t* inputs_ptr = inputs;
-        int8x4_t* weights_ptr = weights;
-        for (int iter = 0; iter < nb_iterations/4; iter = iter + 2) { //Nb_iterations is divided by 4 because 4 inputs are processed at each iteration
+    const uint8x4_t* inputs_ptr = (const uint32_t*)(const void*)inputs;
+    const int8x4_t* weights_ptr = (const int32_t*)(const void*)weights;
+    for (int iter = 0; iter < nb_iterations/4; iter+=2) { //Nb_iterations is divided by 4 because 4 inputs are processed at each iteration
         asm volatile(
-        "lw a1, 0(%[inputs_ptr])\n"  // Load input from memory into $a1
-        "lw a3, 0(%[weights_ptr])\n" // Load weight from memory into $a3
-        "lw a2, 4(%[inputs_ptr])\n"  // Load input from memory into $a2
-        "lw a4, 4(%[weights_ptr])\n" // Load weight from memory into $a4
-        "smaqa64 %[result], a1, a3\n" // Perform the operation with $a1 and $a3
-        : [result] "+r"(*weightedSum) // Output operand
-        : [inputs_ptr] "r"(&inputs_ptr[iter]), [weights_ptr] "r"(&weights_ptr[iter]) // Input operands
-        : "a1", "a2", "a3", "a4" // Clobbered registers
-    );
+            "lw a2, %[offset_in1](%[inputs_ptr])\n"
+            "lw a3, %[offset_in2](%[inputs_ptr])\n"
+            "lw a4, %[offset_w1](%[weights_ptr])\n"
+            "lw a5, %[offset_w2](%[weights_ptr])\n"
+            "smaqa64 %[result], a2, a4\n"
+            : [result] "+r"(*weightedSum)
+            : [inputs_ptr] "r"(inputs_ptr), [weights_ptr] "r"(weights_ptr),
+            [offset_in1] "i"(4*iter), [offset_in2] "i"(4*iter + 4),
+            [offset_w1] "i"(4*iter), [offset_w2] "i"(4*iter + 4)
+            : "a2", "a3", "a4", "a5"
+        );
     }
-
-}
-
-// SIMD32macsOnRange() : Perform a SIMD 32-bit MAC operation on a range of inputs and weights
-// Inputs: Operands rs1 of the SMAQA64 instruction
-// Weights: Operands rs2 of the SMAQA64 instruction :
-//                                          smaqa %[result], a1, a3
-//                                         - %[result]: rd register is used to store the result and as operand.
-//                                         - s6: rs1 register (inputs_ptr[iter])
-//                                         - s7: rs2 register (weights_ptr[iter])
-// nb_iterations: Number of iterations 
-static void SIMD32macsOnRange(const UDATA_T* __restrict inputs,
-                        const WDATA_T* __restrict weights,
-                        SUM_T* __restrict weightedSum,
-                        int nb_iterations)
-{
-        uint8x4_t* inputs_ptr = inputs;
-        int8x4_t* weights_ptr = weights;
-        for (int iter = 0; iter < nb_iterations/4; ++iter) { //Nb_iterations is divided by 4 because 4 inputs are processed at each iteration
-                asm volatile(
-                "lw s6, 0(%[inputs_ptr])\n"  // Load input from memory into $a1
-                "lw s7, 0(%[weights_ptr])\n" // Load weight from memory into $a2
-                "smaqa %[result], s6, s7\n" // Perform the operation with $a1 and $a3
-                : [result] "+r"(*weightedSum) // Output operand
-                : [inputs_ptr] "r"(&inputs_ptr[iter]), [weights_ptr] "r"(&weights_ptr[iter]) // Input operands
-                : "s6", "s7" // Clobbered registers
-                );
-        }
 }
 
 // SIMD32macsOnRangePack() : Perform a SIMD 32-bit MAC operation on a range of inputs and weights with packed inputs
-static void SIMD32macsOnRangePack(const UDATA_T* __restrict inputs,   //Doesn't work for some reason
+inline static void SIMD32macsOnRangePack(const UDATA_T* __restrict inputs,
                         const WDATA_T* __restrict weights,
                         SUM_T* __restrict weightedSum,
                         int nb_iterations)
 {
     int16_t* inputs_ptr = inputs;
     int32_t* weights_ptr = weights;
-    int32_t in8x4; 
-    //int32_t w8x4;
+    int32_t in8x4;
 
-    for (int iter = 0; iter < nb_iterations/4; iter = iter + 2) {
+    for (int iter = 0; iter < nb_iterations/4; iter += 2) {
         in8x4 = __rv_pkbb16(inputs_ptr[iter+1], inputs_ptr[iter]);
-        //w8x4 = __rv_pkbb16(weights_ptr[iter+1], weights_ptr[iter]);
-
         asm volatile(
         "smaqa %[result], %[a], %[b]\n"
         : [result] "+r"(*weightedSum)
         : [a] "r"(in8x4), [b] "r"(weights_ptr[iter])
         );
-    }  
+    }
 }
 
 
-static void macsOnRange(const UDATA_T* __restrict inputs,
+inline static void SIMD32macsOnRangePackWeights(const UDATA_T* __restrict inputs,
+                        const WDATA_T* __restrict weights,
+                        SUM_T* __restrict weightedSum,
+                        int nb_iterations)
+{
+    int16_t* inputs_ptr = inputs;
+    int16_t* weights_ptr = weights;
+    int32_t w8x4;
+    int32_t in8x4;
+
+     for (int iter = 0; iter < nb_iterations/2; iter += 2) {
+        w8x4 = __rv_pkbb16(weights_ptr[iter+1], weights_ptr[iter]);
+        in8x4 = __rv_pkbb16(inputs_ptr[iter+1], inputs_ptr[iter]);
+        asm volatile(
+            "smaqa %[result], %[a], %[b]\n"
+            : [result] "+r"(*weightedSum)
+            : [a] "r"(in8x4), [b] "r"(w8x4)
+        );
+    }
+
+/*     int32_t* inputs_ptr = inputs;
+    int16_t* weights_ptr = weights;
+    int32_t w8x4;
+    // int32_t in8x4;
+
+     for (int iter = 0; iter < nb_iterations/4; iter ++) {
+        w8x4 = __rv_pkbb16(weights_ptr[2*iter+1], weights_ptr[2*iter]);
+        // in8x4 = __rv_pkbb16(inputs_ptr[iter+1], inputs_ptr[iter]);
+        asm volatile(
+            "smaqa %[result], %[a], %[b]\n"
+            : [result] "+r"(*weightedSum)
+            : [a] "r"(inputs_ptr[iter]), [b] "r"(w8x4)
+        );
+    } */
+}
+
+
+inline static void macsOnRange(const UDATA_T* __restrict inputs,
                         const WDATA_T* __restrict weights,
                         SUM_T* __restrict weightedSum,
                         int nb_iterations)
@@ -247,7 +256,7 @@ static void SIMDconvcellPropagate1(
         const int iy = (oy * STRIDE_Y) - PADDING_Y;
 
         for (int ox = 0; ox < OUTPUTS_WIDTH; ++ox) {
-            for (int output = 0; output < NB_OUTPUTS; ++output) {
+            for (int output = 0; output < 1; ++output) {
                 // moved to inner loop for collapsing -->
                 const int sxMin = (PADDING_X == 0) ? 0
                     : max(PADDING_X - (ox * STRIDE_X), 0);
@@ -307,20 +316,10 @@ static void SIMDconvcellPropagate1(
                             && OUTPUTS_WIDTH == OUTPUTS_WIDTH_NOPAD)
                                 || sxMax - sxMin == KERNEL_WIDTH)))
                     {
-                        if (iOffset % 24 == 0) { //This condition is used to avoid unaligned memory access
-                        //The SIMD32macsOnRange performs a 32-bit MAC operation on a range of inputs and weights, dividing by 4 the number of iterations
-                            SIMD32macsOnRange(
-                            inputs + iOffset, 
-                            weights + wOffset, 
-                            &weightedSum,KERNEL_WIDTH * NB_CHANNELS);
-                            
-                        }else{
-                        //The SIMD32macsOnRangePack performs a 32-bit MAC operation on a range of inputs and weights with packed inputs
                             SIMD32macsOnRangePack(
                             inputs + iOffset, 
                             weights + wOffset, 
                             &weightedSum,KERNEL_WIDTH * NB_CHANNELS);
-                        }
                     }
                     else {
                         for (int sx = 0; sx < KERNEL_WIDTH; ++sx) {
@@ -350,10 +349,114 @@ static void SIMDconvcellPropagate1(
                         }
                     }
                 }
-
                 outputs[oOffset + output]
                     = sat(weightedSum, output, ACTIVATION, rescaling);
             }
+
+            for (int output = 1; output < NB_OUTPUTS; ++output) {
+                // moved to inner loop for collapsing -->
+                const int sxMin = (PADDING_X == 0) ? 0
+                    : max(PADDING_X - (ox * STRIDE_X), 0);
+                const int sxMax = (PADDING_X == 0
+                        && OUTPUTS_WIDTH == OUTPUTS_WIDTH_NOPAD)
+                            ? KERNEL_WIDTH
+                    : clamp(CHANNELS_WIDTH + PADDING_X - (ox * STRIDE_X), 
+                            0, KERNEL_WIDTH);
+                const int ix = (ox * STRIDE_X) - PADDING_X;
+
+                const int oPos = (ox + OUTPUTS_WIDTH * oy);
+                int oOffset = OUTPUT_MEM_STRIDE * oPos;
+
+                if (OUTPUT_MEM_WRAP_SIZE > 0 && oOffset >= OUTPUT_MEM_CONT_SIZE) {
+                    oOffset += OUTPUT_MEM_WRAP_OFFSET - OUTPUT_MEM_CONT_OFFSET
+                                - OUTPUT_MEM_CONT_SIZE;
+                }
+                // <--
+
+                SUM_T weightedSum = biasses[output];
+
+                for (int sy = 0; sy < KERNEL_HEIGHT/4; ++sy) {
+                    if ((PADDING_Y != 0
+                            || OUTPUTS_HEIGHT != OUTPUTS_HEIGHT_NOPAD)
+                        && sy >= syMax - syMin)
+                    {
+                        break;
+                    }
+
+                    const int iPos = ((sxMin + ix)
+                                        + CHANNELS_WIDTH * (iy + syMin + sy));
+                    int iOffset = INPUT_MEM_STRIDE * iPos;
+
+                    // Wrapping cannot occur in the middle of a line, except if
+                    // there is only one line (1D)!
+                    bool wrapInRange = false;
+
+                    if (INPUT_MEM_WRAP_SIZE > 0
+                        && iOffset >= INPUT_MEM_CONT_SIZE)
+                    {
+                        iOffset += INPUT_MEM_WRAP_OFFSET - INPUT_MEM_CONT_OFFSET
+                                    - INPUT_MEM_CONT_SIZE;
+                    }
+                    else if (INPUT_MEM_WRAP_SIZE > 0 && KERNEL_WIDTH > 1
+                        && CHANNELS_HEIGHT == 1 // single line (1D)!
+                        && iOffset + KERNEL_WIDTH * NB_CHANNELS
+                            > INPUT_MEM_CONT_SIZE)
+                    {
+                        wrapInRange = true;
+                    }
+
+                    const int wOffset = NB_CHANNELS * (sxMin
+                        + KERNEL_WIDTH * (syMin + sy + KERNEL_HEIGHT * output));
+
+                    if (!wrapInRange && (NB_CHANNELS == INPUT_MEM_STRIDE
+                        && ((PADDING_X == 0
+                            && OUTPUTS_WIDTH == OUTPUTS_WIDTH_NOPAD)
+                                || sxMax - sxMin == KERNEL_WIDTH)))
+                    {
+                            //The SIMD128macsOnRange performs a 128-bit MAC operation on a range of inputs and weights
+                            //Inputs have been already stored in a dedicated buffer, during the first output processing with the SIMD64macsOnRange function
+                            //That is why the SIMD128macsOnRange is used for the other outputs, and only takes the weights in argument.
+                            //Since we have 5 Register file reading ports, we can use 4 operands, in this case 4 weights at a time 
+                            SIMD128macsOnRange(
+                            weights+wOffset,KERNEL_WIDTH * NB_CHANNELS);
+                            // SIMD32macsOnRangePack(
+                            // inputs + iOffset, 
+                            // weights + wOffset, 
+                            // &weightedSum,KERNEL_WIDTH * NB_CHANNELS);
+                    }
+                    else {
+                        for (int sx = 0; sx < KERNEL_WIDTH; ++sx) {
+                            if ((PADDING_X != 0
+                                    || OUTPUTS_WIDTH != OUTPUTS_WIDTH_NOPAD)
+                                && sx >= sxMax - sxMin)
+                            {
+                                break;
+                            }
+
+                            int iOffsetInRange = iOffset
+                                + sx * INPUT_MEM_STRIDE;
+
+                            if (wrapInRange
+                                && iOffsetInRange >= INPUT_MEM_CONT_SIZE)
+                            {
+                                iOffsetInRange += INPUT_MEM_WRAP_OFFSET
+                                            - INPUT_MEM_CONT_OFFSET
+                                            - INPUT_MEM_CONT_SIZE;
+                            }
+
+                            macsOnRange(
+                                // same input line so no wrapping can occur
+                                inputs + iOffsetInRange, 
+                                weights + wOffset + sx * NB_CHANNELS, 
+                                &weightedSum,NB_CHANNELS);
+                        }
+                    }
+                }
+                getMacsOnRangResult(&weightedSum); //Get the value of the accumulator for the SIMD128macsOnRange() function and add it to the weightedSum
+                outputs[oOffset + output]
+                    = sat(weightedSum, output, ACTIVATION, rescaling);
+            }
+            reset_macsOnRange(); //Reset the accumulator for the SIMD128macsOnRange() function
         }
     }
 }
@@ -462,7 +565,7 @@ static void SIMDconvcellPropagate2(
                                 || sxMax - sxMin == KERNEL_WIDTH)))
                     {
                         //The SIMD64macsOnRange performs a 64-bit MAC operation on a range of inputs and weights, dividing by 8 the number of iterations
-                        //SIMD16macsOnRange also stores the inputs in the buffer, to be used in th SIMD128macsOnRange function
+                        //SIMD64macsOnRange also stores the inputs in the buffer, to be used in th SIMD128macsOnRange function
                         //That is why the SIMD64macsOnRange is used only for the first output, in order to store the inputs in the buffer, and the SIMD128macsOnRange is used for the other outputs
                             SIMD64macsOnRange(
                             inputs + iOffset, 
@@ -502,7 +605,7 @@ static void SIMDconvcellPropagate2(
                     = sat(weightedSum, output, ACTIVATION, rescaling);
             }
 
-            for (int output = 0; output < NB_OUTPUTS; ++output) { //Other outputs : use the inputs stored in the buffer
+            for (int output = 1; output < NB_OUTPUTS; ++output) { //Other outputs : use the inputs stored in the buffer
                 // moved to inner loop for collapsing -->
                 const int sxMin = (PADDING_X == 0) ? 0
                     : max(PADDING_X - (ox * STRIDE_X), 0);
@@ -567,7 +670,7 @@ static void SIMDconvcellPropagate2(
                             //That is why the SIMD128macsOnRange is used for the other outputs, and only takes the weights in argument.
                             //Since we have 5 Register file reading ports, we can use 4 operands, in this case 4 weights at a time 
                             SIMD128macsOnRange(
-                            weights + wOffset,KERNEL_WIDTH * NB_CHANNELS);
+                            weights+wOffset,KERNEL_WIDTH * NB_CHANNELS);
                     }
                     else {
                         for (int sx = 0; sx < KERNEL_WIDTH; ++sx) {
@@ -693,7 +796,7 @@ static void fccellPropagateUDATA_T(
         outputs[och] = sat(weightedSum, och, ACTIVATION, rescaling);
     }
 
-    for (int och = 0; och < NB_OUTPUTS; och++) { //Other outputs : use the inputs stored in the buffer
+    for (int och = 1; och < NB_OUTPUTS; och++) { //Other outputs : use the inputs stored in the buffer
         SUM_T weightedSum = biasses[och];
 
         for (int iy = 0; iy < CHANNELS_HEIGHT; ++iy) {
@@ -724,7 +827,7 @@ static void fccellPropagateUDATA_T(
                 //Inputs have been already stored in a dedicated buffer, during the first output processing with the SIMD64macsOnRange function
                 //That is why the SIMD128macsOnRange is used for the other outputs, and only takes the weights in argument.
                 SIMD128macsOnRange(
-                    weights + wOffset, NB_CHANNELS * CHANNELS_WIDTH);
+                    weights +wOffset, NB_CHANNELS * CHANNELS_WIDTH);
             }
             else {
                 for (int ix = 0; ix < CHANNELS_WIDTH; ++ix) {
@@ -808,11 +911,18 @@ static void fccellPropagateDATA_T(
             const int wOffset = NB_CHANNELS * CHANNELS_WIDTH
                                     * (iy + CHANNELS_HEIGHT * och);
 
-            if (!wrapInRange && INPUT_MEM_STRIDE == NB_CHANNELS) {
-                macsOnRange(                                      //Unaligned mem access leads to segfault with SIMD32macsOnRange
-                    inputs + iOffset, 
-                    weights + wOffset, 
-                    &weightedSum, NB_CHANNELS * CHANNELS_WIDTH);
+            if (!wrapInRange && INPUT_MEM_STRIDE == NB_CHANNELS) 
+            {
+                int OFFSET_FC2 = (NB_CHANNELS * CHANNELS_WIDTH)%4;
+                SIMD32macsOnRangePackWeights(
+                            inputs + iOffset, 
+                            weights + wOffset, 
+                            &weightedSum,NB_CHANNELS * CHANNELS_WIDTH - OFFSET_FC2);
+
+                macsOnRange(
+                    inputs + iOffset + NB_CHANNELS * CHANNELS_WIDTH - OFFSET_FC2,
+                    weights + wOffset + NB_CHANNELS * CHANNELS_WIDTH - OFFSET_FC2,
+                    &weightedSum, OFFSET_FC2);
             }
             else {
                 for (int ix = 0; ix < CHANNELS_WIDTH; ++ix) {
@@ -825,7 +935,6 @@ static void fccellPropagateDATA_T(
                                     - INPUT_MEM_CONT_OFFSET
                                     - INPUT_MEM_CONT_SIZE;
                     }
-
                     macsOnRange(
                         inputs + iOffsetInRange, 
                         weights + wOffset + ix * NB_CHANNELS, 
@@ -833,7 +942,6 @@ static void fccellPropagateDATA_T(
                 }
             }
         }
-
         outputs[och] = sat(weightedSum, och, ACTIVATION, rescaling);
     }
 }
@@ -1032,5 +1140,3 @@ float Network::backpropagate(const DATA_T* input, const std::int32_t* labels){
 int Network::gradientCheck(){
    return(0);
 }*/
-
-

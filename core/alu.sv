@@ -333,7 +333,7 @@ module alu
     // ---------
     // SIMD Shifts
     // ---------
-
+/* 
     // TODO: this can probably optimized significantly
     logic                simd_shift_left; // should we shift left
     logic                simd_shift_arithmetic;
@@ -478,7 +478,7 @@ module alu
 
     assign simd_shift_result8 = simd_shift_left ? simd_shift_left_result8 : simd_shift_right_result8;
     assign simd_shift_result16 = simd_shift_left ? simd_shift_left_result16 : simd_shift_right_result16;
-
+ */
     // ------------
     // Comparisons
     // ------------
@@ -501,6 +501,7 @@ module alu
     // ------------
     // SIMD Comparisons
     // ------------
+    /*
     logic less0_16, less1_16, eq0_16, eq1_16; // SIMD 16 bits : (opA[15:0] < opB[15:0]), (opA[31:16] < opB[31:16]), (opA[15:0] == opB[15:0]), (opA[31:16] == opB[31:16])
     logic less0_8, less1_8,less2_8, less3_8, eq0_8, eq1_8, eq2_8, eq3_8; // SIMD 8 bits : (opA[7:0] < opB[7:0]), (opA[15:8] < opB[15:8]) ... 
     
@@ -604,11 +605,11 @@ module alu
         simd8_min_result = {simd8_min_res3, simd8_min_res2, simd8_min_res1, simd8_min_res0};
        
     end 
-    
+    */
     // ------------
     // Cliping instructions 
     // ------------
-    logic [31:0]   clip_result; // Clip operation final result 
+/*     logic [31:0]   clip_result; // Clip operation final result 
     logic          p_ov;
     logic          n_ov;
     logic          u_ov;
@@ -635,7 +636,7 @@ module alu
             UCLIP32: clip_result = p_ov ? limit_clip - 1 : u_ov ? {32{1'b0}} : fu_data_i.operand_a;
             default: ;
         endcase                             
-    end 
+    end  */
     
         
    
@@ -736,14 +737,14 @@ module alu
             ADD16,SUB16,ADD8,SUB8, RADD8, RSUB8, RADD16, RSUB16, URADD8, URSUB8, URADD16, URSUB16, KADD16, UKADD16, KSUB16, UKSUB16, KADD8, UKADD8, KSUB8, UKSUB8, CRAS16, RCRAS16, URCRAS16, KCRAS16, UKCRAS16, CRSA16, RCRSA16, URCRSA16, KCRSA16, UKCRSA16, STAS16, RSTAS16, URSTAS16, KSTAS16, UKSTAS16, STSA16, RSTSA16, URSTSA16, KSTSA16, UKSTSA16:
             result_o = simd_adder_result;
 
-            // SIMD 8 bits Shift Operations
+/*             // SIMD 8 bits Shift Operations
             SRA8, SRA8_U, SRL8, SRL8_U, SLL8, KSLL8, KSLRA8, KSLRA8_U:
             result_o = simd_shift_result8;
             // SIMD 16 bits Shift Operations
             SRA16, SRA16_U, SRL16, SRL16_U, SLL16, KSLL16, KSLRA16, KSLRA16_U :
-            result_o = simd_shift_result16;
-            
-            //SIMD 8 bits comparisons 
+            result_o = simd_shift_result16; */
+            /*
+            // SIMD 8 bits comparisons 
             CMPEQ8, SCMPLT8, SCMPLE8, UCMPLT8, UCMPLE8:
             result_o = simd8_comparisons_result;
             //SIMD 16 bits comparisons 
@@ -756,15 +757,15 @@ module alu
             //SIMD 16 bits Maximum/minimum operations
             SMIN16, UMIN16, SMAX16, UMAX16 :
             result_o = simd16_min_result;
-            
+            */
             //SIMD Unpack 
             ZUNPKD810, ZUNPKD820, ZUNPKD830, ZUNPKD831, ZUNPKD832, SUNPKD810, SUNPKD820, SUNPKD830, SUNPKD831, SUNPKD832, PKBB16, PKBT16, PKTB16, PKTT16:
             result_o = simd_pkd_result;
             
             //Clip 32 bits
-            SCLIP32, UCLIP32:
+            /* SCLIP32, UCLIP32:
             result_o = clip_result;
-
+            */
             default: ; // default case to suppress unique warning
         endcase
 

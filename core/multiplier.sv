@@ -74,10 +74,10 @@ module multiplier
   logic                     mult_valid_q;
   fu_op operator_d, operator_q;
   logic [riscv::XLEN*2-1:0] mult_result_d, mult_result_q;
-  logic [riscv::XLEN*2-1:0] simd_mult_result_d, simd_mult_result_q;
-  logic [riscv::XLEN*2-1:0] simd_mult_result_2;
-  logic [riscv::XLEN:0] simd_smaqa_result_d, simd_smaqa_result_q;
-  logic [riscv::XLEN:0] simd_smaqa64_result_d, simd_smaqa64_result_q;
+  logic [riscv::XLEN*2-1:0] simd_mult_result_d, simd_mult_result_q; // SMAQA
+  logic [riscv::XLEN*2-1:0] simd_mult_result_2; // SMAQA 64
+  logic [riscv::XLEN:0] simd_smaqa_result_d, simd_smaqa_result_q; // SMAQA
+  logic [riscv::XLEN:0] simd_smaqa64_result_d, simd_smaqa64_result_q; // SMAQA 64
 
   // control registers
   logic sign_a, sign_b;
@@ -88,7 +88,8 @@ module multiplier
   assign mult_trans_id_o = trans_id_q;
   assign mult_ready_o = 1'b1;
 
-  assign mult_valid      = mult_valid_i && (operation_i inside {MUL, MULH, MULHU, MULHSU, MULW, CLMUL, CLMULH, CLMULR, SMUL8, UMUL8, SMAQA, SMAQA64, SMAQA128, SMAQA320, RSTSMAQA});
+  assign mult_valid = mult_valid_i && (operation_i inside {MUL, MULH, MULHU, MULHSU, MULW, CLMUL, CLMULH, CLMULR, SMUL8, UMUL8, SMAQA, SMAQA64, SMAQA128, SMAQA320, RSTSMAQA});
+ // SMAQA 128
 
   // Sign Select MUX
   always_comb begin
@@ -202,7 +203,8 @@ module multiplier
   );
   
   
-  //SMAQA128
+  //SMAQA128 (adapting the buffer)
+
   
   logic [riscv::XLEN*2-1:0] smaqa128_mult1_result_q, smaqa128_mult1_result_d;
   logic [riscv::XLEN*2-1:0] smaqa128_mult2_result_q, smaqa128_mult2_result_d;
@@ -210,6 +212,7 @@ module multiplier
   logic [riscv::XLEN*2-1:0] smaqa128_mult4_result_q, smaqa128_mult4_result_d;
   logic [riscv::XLEN:0] simd_smaqa128_result_q, simd_smaqa128_result_d;
   logic [31:0] inputs_buf_q[128:0];
+  logic [31:0] mac_buffer = 32'd0;
   logic [6:0]  buf_pointer, buf_pointer_in;
   logic [riscv::XLEN-1:0] operand_c_q;
   
@@ -387,6 +390,9 @@ module multiplier
         buf_pointer_in <= '0;
         simd_smaqa128_result_q <= '0;
         
+      end else if (operator_d == SMAQA) begin // Buffer for Conv1 in smaqa32
+        inputs_buf_q[buf_pointer_in]  <= operand_a_i;
+        buf_pointer_in <= buf_pointer_in + 1;
       end else if (operator_d == SMAQA64) begin
         inputs_buf_q[buf_pointer_in]  <= operand_a_i;
         inputs_buf_q[buf_pointer_in + 1]  <= operand_d_i;
@@ -397,7 +403,7 @@ module multiplier
             simd_smaqa128_result_q <= simd_smaqa128_result_q + simd_smaqa128_result_d; 
           end else
             simd_smaqa128_result_q <= simd_smaqa128_result_q + simd_smaqa128_result_d;
-            buf_pointer <= buf_pointer + 4;         
+            buf_pointer <= buf_pointer + 4;
       end else if (operator_q == SMAQA320) begin
             simd_smaqa128_result_q <= '0;
             buf_pointer <= '0;
@@ -446,10 +452,10 @@ module multiplier
       simd_mult_result_q <= simd_mult_result_d;
       simd_smaqa_result_q <= simd_smaqa_result_d;
       simd_smaqa64_result_q <= simd_smaqa64_result_d;
-      //smaqa128_mult1_result_q <= smaqa128_mult1_result_d;
-      //smaqa128_mult2_result_q <= smaqa128_mult2_result_d;
-      //smaqa128_mult3_result_q <= smaqa128_mult3_result_d;
-      //smaqa128_mult4_result_q <= smaqa128_mult4_result_d;
+      smaqa128_mult1_result_q <= smaqa128_mult1_result_d;
+      smaqa128_mult2_result_q <= smaqa128_mult2_result_d;
+      smaqa128_mult3_result_q <= smaqa128_mult3_result_d;
+      smaqa128_mult4_result_q <= smaqa128_mult4_result_d;
     end
   end
 endmodule

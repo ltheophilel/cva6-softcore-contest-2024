@@ -33,6 +33,9 @@ corev_apu/fpga/ariane.cache/
 corev_apu/fpga/ariane.hw/
 corev_apu/fpga/.Xil/
 corev_apu/fpga/mode*
+corev_apu/fpga/cva6_fpga.hw/
+corev_apu/fpga/cva6_fpga.runs
+verif/core-v-verif
 stdout/
 work-dpi/
 tb/riscv-isa-sim/
@@ -47,3 +50,7 @@ Bender.lock
 /tools/
 /util/gcc-toolchain-builder/src/
 /util/gcc-toolchain-builder/build/
+/util/gcc-toolchain-builder/riscv_toolchain/
+/util/openocd/
+
+

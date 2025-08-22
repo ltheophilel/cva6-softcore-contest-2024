@@ -63,8 +63,8 @@ int main(int argc, char* argv[]) {
     instret = -read_csr(minstret);
     cycles = -read_csr(mcycle);
     const int success = processInput(inputBuffer, 
-                                                        expectedOutputBuffer, 
-                                                        predictedOutputBuffer,
+                            expectedOutputBuffer, 
+                            predictedOutputBuffer,
 							&output_value);
     instret += read_csr(minstret);
     cycles += read_csr(mcycle);

@@ -18,7 +18,7 @@ module cvxif_example_coprocessor
     input  cvxif_req_t  cvxif_req_i,
     output cvxif_resp_t cvxif_resp_o
 );
-
+/*
   //Compressed interface
   logic               x_compressed_valid_i;
   logic               x_compressed_ready_o;
@@ -105,6 +105,7 @@ module cvxif_example_coprocessor
                                        // so we can't receive anything else
   assign req_i.req = x_issue_req_i;
   assign req_i.resp = x_issue_resp_o;
+  
     
   // SIMD Multiplier 8 bits 
   // Y[63:48] = A[31:24] * B[31:24] 
@@ -197,5 +198,5 @@ module cvxif_example_coprocessor
     x_result_o.exc     = 0;
     x_result_o.exccode = 0;
   end
-
+*/
 endmodule
